@@ -1,5 +1,6 @@
 ---
-title: "AI 日报 {{ .Date.Format "2006年1月2日" }}"
+# 标题固定格式：AI日报 | YYYY年MM月DD日（日期不补零），不要改成头条式长标题
+title: "AI日报 {{ .Date.Format "2006年1月2日" }}"
 date: {{ .Date }}
 lastmod: {{ .Date }}
 author: "Xu Shan Kun"
