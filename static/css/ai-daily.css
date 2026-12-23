@@ -1,4 +1,4 @@
-/* AI 日报卡片：来源与日期一行；链接单行截断；摘要正常换行 */
+/* AI 日报卡片：来源、链接、摘要各自独立显示，链接完整展示并允许换行 */
 .post-content p:has(> .ai-source, > .ai-link, > .ai-summary) {
   margin: 0;
 }
@@ -11,25 +11,18 @@
   display: block;
   color: var(--secondary, currentColor);
   font-size: 0.92em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .post-content .ai-link {
   display: block;
   margin-top: 0.4rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .post-content .ai-link a {
-  display: inline-block;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
+  overflow-wrap: anywhere;
   word-break: break-all;
 }
 
