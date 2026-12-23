@@ -14,59 +14,59 @@ categories: [AI日报]
 ## 🔥 今日头条
 
 ### 1. 【准确、具体的新闻标题，不用夸张或标题党】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。与来源、日期和链接分行；此行允许正常换行。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。与来源、日期和链接分行；此行允许正常换行。】</span>
 
 ### 2. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ### 3. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ## 🧠 模型与技术
 
 ### 4. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ### 5. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ## 🔬 AI for Science
 
 > 本栏目放 AI 辅助科研、数学、科学发现及科研评测内容。当天没有可靠且不重复的新闻时，整栏删除，不凑数。
 
 ### 6. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ## 📱 产品与应用
 
 ### 7. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ### 8. 【多个来源的新闻标题】
 来源：【媒体甲】 / 【媒体乙】 | 日期：【M月D日】
-链接：【媒体甲】 [https://example.com/source-one](https://example.com/source-one)；【媒体乙】 [https://example.net/source-two](https://example.net/source-two)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-link">链接：【媒体甲】 [https://example.com/source-one](https://example.com/source-one)；【媒体乙】 [https://example.net/source-two](https://example.net/source-two)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ## 🌐 行业与观点
 
 ### 9. 【新闻标题】
-来源：【媒体名称】 | 日期：【M月D日】
-链接： [https://example.com/original-article](https://example.com/original-article)
-摘要：【事件概要、关键事实与数据。】
+<span class="ai-source">来源：【媒体名称】 | 日期：【M月D日】</span>
+<span class="ai-link">链接： [https://example.com/original-article](https://example.com/original-article)</span>
+<span class="ai-summary">摘要：【事件概要、关键事实与数据。】</span>
 
 ---
 
@@ -79,7 +79,7 @@ categories: [AI日报]
 固定规则：
 1. 每天 12—15 条可靠新闻；上方仅展示结构示例，实际生成必须补足到 12—15 条。
 2. 编号从 1 开始连续递增，不能重复或跳号。
-3. 每条严格使用：标题 / 来源与日期 / 链接 / 摘要；来源日期为一行，链接独占下一行，摘要再独占下一行。
+3. 每条严格使用：标题 / <span class="ai-source">来源与日期</span> / <span class="ai-link">链接</span> / <span class="ai-summary">摘要</span>；来源日期为一行，链接独占下一行，摘要再独占下一行。
 4. 链接必须显示完整 URL；禁止只写“原文”“来源”“点击查看”。多个链接必须逐个标明媒体名。
 5. 每条只写摘要，不写“影响分析”，不添加“主编点评”。
 6. 来源与日期占一行；链接独占下一行并在网页中单行省略；摘要从下一行开始并允许换行。
