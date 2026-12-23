@@ -7,7 +7,6 @@ on:
     paths-ignore:
       - "README.md"
       - ".workbuddy/**"
-      - "scripts/**"
       - ".gitignore"
       - "LICENSE"
   workflow_dispatch:
@@ -45,6 +44,21 @@ jobs:
 
       - name: Print Hugo version
         run: hugo version
+
+      - name: Validate scheduled article formats
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(git diff --name-only --diff-filter=ACMR -z "${{ github.event.before }}" "${{ github.sha }}" -- 'content/posts/ai-daily-*.md' 'content/posts/ai-coding-*.md' 2>/dev/null || true)
+          if [ "${#files[@]}" -eq 0 ]; then
+            mapfile -d '' files < <(git diff-tree --no-commit-id --name-only --diff-filter=ACMR -r -z HEAD -- 'content/posts/ai-daily-*.md' 'content/posts/ai-coding-*.md')
+          fi
+          for file in "${files[@]}"; do
+            case "$file" in
+              content/posts/ai-daily-*.md) python3 scripts/validate-ai-daily.py "$file" ;;
+              content/posts/ai-coding-*.md) python3 scripts/validate-ai-coding.py "$file" ;;
+            esac
+          done
 
       - name: Setup Pages
         id: pages

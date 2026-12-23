@@ -16,3 +16,7 @@ resources/
 db.json
 node_modules/
 .deploy*/
+
+# Python 校验器缓存
+__pycache__/
+*.py[cod]
