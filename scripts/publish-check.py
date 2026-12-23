@@ -67,32 +67,33 @@ class Page(HTMLParser):
 
 
 def fetch(url, timeout=25):
+    requested_url = url
     req = Request(url, headers={"User-Agent": "Mozilla/5.0 blog-publish-verifier/1.0"})
     try:
         with urlopen(req, timeout=timeout) as response:
             headers = dict(response.headers.items())
             cache = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2])) / ".cache/blog-publish-github-api.json"
-            if urlparse(url).hostname == "api.github.com":
+            if urlparse(url).hostname == "api.github.com" and "/actions/runs?" in url:
                 try:
                     cache.parent.mkdir(parents=True, exist_ok=True)
                     temporary = cache.with_suffix(f".{os.getpid()}.tmp")
-                    cache_value = {"url": url, "status": response.status, "body": response.read().decode("utf-8", "replace"), "remaining": headers.get("X-RateLimit-Remaining"), "resetAt": headers.get("X-RateLimit-Reset"), "checkedAt": datetime.now(timezone.utc).isoformat()}
+                    cache_value = {"url": requested_url, "status": response.status, "body": response.read().decode("utf-8", "replace"), "remaining": headers.get("X-RateLimit-Remaining"), "resetAt": headers.get("X-RateLimit-Reset"), "checkedAt": datetime.now(timezone.utc).isoformat()}
                     temporary.write_text(json.dumps(cache_value), encoding="utf-8")
                     os.replace(temporary, cache)
                 except OSError:
                     pass
-            return response.status, response.geturl(), cache_value["body"] if 'cache_value' in locals() else ("" if urlparse(url).hostname == "api.github.com" else response.read().decode("utf-8", "replace"))
+            return response.status, response.geturl(), cache_value["body"] if 'cache_value' in locals() else response.read().decode("utf-8", "replace")
     except HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")
-        if exc.code == 403 and urlparse(url).hostname == "api.github.com" and "rate limit" in body.lower():
+        if exc.code == 403 and urlparse(url).hostname == "api.github.com" and "/actions/runs?" in url and "rate limit" in body.lower():
             reset = exc.headers.get("X-RateLimit-Reset")
             try:
                 cache = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2])) / ".cache/blog-publish-github-api.json"
                 saved = json.loads(cache.read_text(encoding="utf-8"))
-                if saved.get("url") == url and saved.get("status") == 200 and saved.get("remaining") is not None and int(saved["remaining"]) > 0:
+                if saved.get("url") == requested_url and saved.get("status") == 200 and saved.get("remaining") is not None and int(saved["remaining"]) > 0:
                     saved_reset = saved.get("resetAt")
                     if reset and saved_reset and int(saved_reset) == int(reset):
-                        return 200, exc.geturl(), saved["body"]
+                        return 200, requested_url, saved["body"]
             except (OSError, ValueError, TypeError, KeyError):
                 pass
         return exc.code, exc.geturl(), body
