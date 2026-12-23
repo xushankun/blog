@@ -2,8 +2,10 @@
 """发布事实、重复检查与线上验收。用法见 --help。"""
 import argparse
 from datetime import datetime, timezone
+from hashlib import sha256
 from html.parser import HTMLParser
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,27 +22,80 @@ class Page(HTMLParser):
         super().__init__()
         self.tags = {}
         self.stylesheets = []
+        self.article_tags = {}
         self.text = []
+        self.links = []
+        self.article_text = []
+        self.article_links = []
+        self.article_depth = 0
+        self.article_active = False
+        self.aside_depth = 0
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = attrs.get("class", "").split()
         key = ".".join([tag] + classes) if classes else tag
         self.tags[key] = self.tags.get(key, 0) + 1
+        if self.article_active and not self.aside_depth:
+            self.article_tags[key] = self.article_tags.get(key, 0) + 1
         if tag == "link" and "stylesheet" in attrs.get("rel", "").split() and attrs.get("href"):
             self.stylesheets.append(attrs["href"])
+        if tag == "aside":
+            self.aside_depth += 1
+        if tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+            if self.article_active and not self.aside_depth:
+                self.article_links.append(attrs["href"])
+        if tag == "article":
+            self.article_active = True
+            self.article_depth = 1
+        elif self.article_active:
+            self.article_depth += 1
 
     def handle_data(self, data):
         self.text.append(data)
+        if self.article_active and not self.aside_depth:
+            self.article_text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "aside" and self.aside_depth:
+            self.aside_depth -= 1
+        if self.article_active:
+            self.article_depth -= 1
+            if self.article_depth <= 0:
+                self.article_active = False
 
 
 def fetch(url, timeout=25):
     req = Request(url, headers={"User-Agent": "Mozilla/5.0 blog-publish-verifier/1.0"})
     try:
         with urlopen(req, timeout=timeout) as response:
-            return response.status, response.geturl(), response.read().decode("utf-8", "replace")
+            headers = dict(response.headers.items())
+            cache = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2])) / ".cache/blog-publish-github-api.json"
+            if urlparse(url).hostname == "api.github.com":
+                try:
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    temporary = cache.with_suffix(f".{os.getpid()}.tmp")
+                    cache_value = {"url": url, "status": response.status, "body": response.read().decode("utf-8", "replace"), "remaining": headers.get("X-RateLimit-Remaining"), "resetAt": headers.get("X-RateLimit-Reset"), "checkedAt": datetime.now(timezone.utc).isoformat()}
+                    temporary.write_text(json.dumps(cache_value), encoding="utf-8")
+                    os.replace(temporary, cache)
+                except OSError:
+                    pass
+            return response.status, response.geturl(), cache_value["body"] if 'cache_value' in locals() else ("" if urlparse(url).hostname == "api.github.com" else response.read().decode("utf-8", "replace"))
     except HTTPError as exc:
-        return exc.code, exc.geturl(), exc.read().decode("utf-8", "replace")
+        body = exc.read().decode("utf-8", "replace")
+        if exc.code == 403 and urlparse(url).hostname == "api.github.com" and "rate limit" in body.lower():
+            reset = exc.headers.get("X-RateLimit-Reset")
+            try:
+                cache = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2])) / ".cache/blog-publish-github-api.json"
+                saved = json.loads(cache.read_text(encoding="utf-8"))
+                if saved.get("url") == url and saved.get("status") == 200 and saved.get("remaining") is not None and int(saved["remaining"]) > 0:
+                    saved_reset = saved.get("resetAt")
+                    if reset and saved_reset and int(saved_reset) == int(reset):
+                        return 200, exc.geturl(), saved["body"]
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        return exc.code, exc.geturl(), body
 
 
 def article_info(path, kind):
@@ -58,6 +113,8 @@ def article_info(path, kind):
     headings = re.findall(r"^### \d+\. (.+)$", text, re.M)
     links = re.findall(r"\[([^\]]+)\]\((https?://[^)]+)\)", text)
     article_links = [url for _, url in links if BASE not in url]
+    article_links += [url.rstrip('"\'),;') for url in re.findall(r"https?://[^\s<>\[\]()]+", text)
+                      if BASE not in url and not any(url in linked for _, linked in links)]
     return text, slug, date, url, headings, article_links
 
 
@@ -86,13 +143,15 @@ def git_output(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
-def actions_check(repo):
+def actions_check(repo, expected_sha=None):
     remote = git_output(repo, "config", "--get", "remote.origin.url")
     match = re.fullmatch(r"git@github\.com:([^/]+/[^/]+?)(?:\.git)?", remote)
     if not match:
         raise ValueError(f"远端不是规定的 GitHub SSH 地址：{remote}")
     full_repo = match.group(1)
-    sha = git_output(repo, "rev-parse", "HEAD")
+    sha = expected_sha or git_output(repo, "rev-parse", "HEAD")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("部署验收需要完整的 40 位提交 SHA")
     branch = git_output(repo, "branch", "--show-current")
     api = f"https://api.github.com/repos/{full_repo}/actions/runs?branch={branch}&head_sha={sha}&per_page=10"
     status, _, body = fetch(api)
@@ -106,7 +165,7 @@ def actions_check(repo):
         failures.append(f"Actions API 返回 HTTP {status}")
     if not runs:
         failures.append("找不到本次 SHA 的 Pages 部署 run")
-    latest = runs[0] if runs else None
+    latest = max(runs, key=lambda r: (r.get("id", 0), r.get("run_attempt", 0))) if runs else None
     if latest and (latest.get("status") != "completed" or latest.get("conclusion") != "success"):
         failures.append(f"部署尚未成功：status={latest.get('status')} conclusion={latest.get('conclusion')}")
     result = {"status": "deployed" if not failures else "deploy_failed", "repo": full_repo,
@@ -115,6 +174,37 @@ def actions_check(repo):
                       "conclusion": latest.get("conclusion"), "url": latest.get("html_url"),
                       "createdAt": latest.get("created_at"), "updatedAt": latest.get("updated_at")} if latest else None,
               "failures": failures}
+    cache_root = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2]))
+    cache_path = cache_root / ".cache/blog-publish-actions" / (sha + ".json")
+    if status == 200 and latest and latest.get("status") == "completed" and latest.get("conclusion") == "success" and not failures:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_suffix(f".{os.getpid()}.tmp")
+            temporary.write_text(json.dumps(dict(result, checkedAt=datetime.now(timezone.utc).isoformat()), ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, cache_path)
+        except OSError:
+            pass  # 缓存不能覆盖已经取得的真实部署证据。
+    elif status == 403 and "rate limit" in body.lower():
+        result["failures"] = ["GitHub Actions API 触发匿名 IP 限流（HTTP 403）；无法完成当前实时核验"]
+        result["rateLimited"] = True
+        result["rateLimitResetAt"] = None  # 标准错误正文不含 reset；不伪造恢复时点。
+        try:
+            saved = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (saved.get("status") == "deployed" and saved.get("sha") == sha
+                    and saved.get("repo") == full_repo and saved.get("branch") == branch
+                    and saved.get("run", {}).get("status") == "completed"
+                    and saved.get("run", {}).get("conclusion") == "success"):
+                result["cachedEvidence"] = saved
+                result["failures"].append("保留同提交此前真实部署证据；当前限流期间不新增 API 请求，也不宣称本次实时 API 核验成功")
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        try:
+            observed = json.loads(body)
+        except json.JSONDecodeError:
+            observed = {}
+        # GitHub 的错误正文没有 reset 字段时，不能编造恢复时点。
+        if observed.get("documentation_url") and result.get("rateLimitResetAt") is None:
+            result["rateLimitResetAt"] = None
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if not failures else 1
 
@@ -143,13 +233,15 @@ def live_check(path, kind, repo, timeout=25):
         return 1
     page = Page()
     page.feed(html)
-    plain_text = " ".join(page.text)
+    # 正文优先；若主题无 article 元素，退回全文，不能用其它文章的链接充当证据。
+    plain_text = " ".join(page.article_text or page.text) + " " + " ".join(page.article_links if page.article_text else page.links)
     expected = len(headings)
     failures = []
     if status != 200 or final_url.rstrip("/") != url.rstrip("/"):
         failures.append(f"HTTP/最终地址不符：{status} {final_url}")
     new_coding_layout = kind == "ai-coding" and "ai-coding-meta" in text
-    counts = {"h3": page.tags.get("h3", 0)}
+    scoped_tags = page.article_tags if page.article_text else page.tags
+    counts = {"h3": scoped_tags.get("h3", 0)}
     if counts["h3"] != expected:
         failures.append(f"h3 数量不符：预期 {expected}，实际 {counts['h3']}")
     if kind == "ai-daily":
@@ -158,17 +250,23 @@ def live_check(path, kind, repo, timeout=25):
         semantic = {"span.ai-coding-meta": expected, "span.ai-link": expected, "span.ai-coding-summary": expected * 2}
     else:
         semantic = {}
-        if "类型" not in plain_text or "核心亮点" not in plain_text or "适用场景" not in plain_text:
+        required_legacy = ["类型", "核心亮点", "适用场景"]
+        if kind == "ai-coding" and "热度/推荐指数" in text:
+            required_legacy.append("热度/推荐指数")
+        if any(x not in plain_text for x in required_legacy):
             failures.append("旧版 AI Coding 正文缺少类型、核心亮点或适用场景")
     for key, expected_count in semantic.items():
-        counts[key] = page.tags.get(key, 0)
+        counts[key] = scoped_tags.get(key, 0)
         if counts[key] != expected_count:
             failures.append(f"{key} 数量不符：预期 {expected_count}，实际 {counts[key]}")
     for heading in headings:
         if heading not in plain_text:
             failures.append(f"线上缺少标题：{heading}")
+    for link in links:
+        if link not in plain_text and link not in html:
+            failures.append(f"线上缺少完整链接：{link}")
     forbidden = []
-    if "影响分析：" in plain_text:
+    if "影响分析：" in plain_text and (kind == "ai-daily" or "影响分析：" in text):
         forbidden.append("影响分析：")
     if "主编点评" in plain_text:
         forbidden.append("主编点评")
@@ -220,32 +318,57 @@ def state_check(path, kind, repo):
     return 0
 
 
-def source_check(path):
-    text = path.read_text(encoding="utf-8")
-    try:
-        evidence = json.loads(text)
-    except json.JSONDecodeError as exc:
-        print(f"来源证据不是合法 JSON：{exc}")
-        return 2
+def source_errors(evidence):
     errors = []
+    if not isinstance(evidence, dict):
+        return ["来源证据必须是 JSON 对象"]
     entries = evidence.get("entries")
     if not isinstance(entries, list) or not entries:
         errors.append("entries 必须是非空数组")
         entries = []
     seen = set()
     for i, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            errors.append(f"第 {i} 条来源必须是对象")
+            continue
         for key in ("title", "source", "url", "publishedAt", "checkedAt", "claims"):
             if not entry.get(key):
                 errors.append(f"第 {i} 条来源缺少 {key}")
         url = entry.get("url", "")
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        parsed = urlparse(url) if isinstance(url, str) else None
+        if not parsed or parsed.scheme not in ("http", "https") or not parsed.netloc:
             errors.append(f"第 {i} 条来源 URL 不合法：{url}")
         if url in seen:
-            errors.append(f"来源 URL 重复：{url}")
+            errors.append(f"第 {i} 条来源 URL 重复：{url}")
         seen.add(url)
-        if not isinstance(entry.get("claims"), list) or not entry.get("claims"):
-            errors.append(f"第 {i} 条 claims 必须是非空数组")
+        if not isinstance(entry.get("claims"), list) or not entry.get("claims") or not all(isinstance(c, str) and c.strip() for c in entry["claims"]):
+            errors.append(f"第 {i} 条 claims 必须是非空文本数组")
+        for key in ("publishedAt", "checkedAt"):
+            try:
+                value = entry.get(key, "")
+                if not isinstance(value, str):
+                    raise ValueError("不是字符串")
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except (ValueError, TypeError):
+                errors.append(f"第 {i} 条 {key} 不是有效日期时间")
+        try:
+            published = entry.get("publishedAt", "")
+            checked = entry.get("checkedAt", "")
+            if isinstance(published, str) and isinstance(checked, str) and published and checked and datetime.fromisoformat(published.replace("Z", "+00:00")) > datetime.fromisoformat(checked.replace("Z", "+00:00")):
+                errors.append(f"第 {i} 条来源发布日期晚于核验时间")
+        except (ValueError, TypeError):
+            pass
+    return errors
+
+
+def source_check(path):
+    try:
+        evidence = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"来源证据不是合法 JSON：{exc}")
+        return 2
+    errors = source_errors(evidence)
+    entries = evidence.get("entries", []) if isinstance(evidence, dict) else []
     if errors:
         print(json.dumps({"status": "source_validation_failed", "errors": errors}, ensure_ascii=False, indent=2))
         return 1
@@ -255,15 +378,16 @@ def source_check(path):
 
 def main():
     parser = argparse.ArgumentParser(description="博客文章强校验、重复检查、状态检查及线上验收")
-    parser.add_argument("action", choices=["validate", "live-check", "state", "source-check", "actions-check"])
+    parser.add_argument("action", choices=["validate", "live-check", "state", "source-check", "actions-check", "verify-snapshot"])
     parser.add_argument("path", type=Path, nargs="?", default=Path("."))
     parser.add_argument("--kind", choices=["ai-daily", "ai-coding"])
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--allow-duplicate", action="store_true")
     parser.add_argument("--timeout", type=int, default=25)
+    parser.add_argument("--sha", help="部署验收时固定查询此提交，而不是可变化的 HEAD")
     args = parser.parse_args()
     if args.action == "actions-check":
-        raise SystemExit(actions_check(args.repo))
+        raise SystemExit(actions_check(args.repo, args.sha))
     if args.path is None or not args.path.is_file():
         parser.error(f"文件不存在：{args.path}")
     if args.action == "source-check":
@@ -272,6 +396,8 @@ def main():
         parser.error("该操作必须提供 --kind")
     if args.action == "validate":
         raise SystemExit(validate(args.path, args.kind, args.repo, args.allow_duplicate))
+    if args.action == "verify-snapshot":
+        return live_check(args.path, args.kind, args.repo, args.timeout)
     if args.action == "live-check":
         raise SystemExit(live_check(args.path, args.kind, args.repo, args.timeout))
     raise SystemExit(state_check(args.path, args.kind, args.repo))
