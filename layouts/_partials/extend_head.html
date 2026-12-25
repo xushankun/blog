@@ -1,6 +1,6 @@
 {{- /* Head custom content area start */ -}}
 {{- if eq .Type "posts" }}<link rel="stylesheet" href="{{ relURL "css/ai-daily.css" }}">{{ end }}
-{{- if and (eq .Type "posts") (eq .Params.categories "AI Coding") }}<link rel="stylesheet" href="{{ relURL "css/ai-coding.css" }}">{{ end }}
+{{- if and (eq .Type "posts") (in .Params.categories "AI Coding") }}<link rel="stylesheet" href="{{ relURL "css/ai-coding.css" }}">{{ end }}
 {{- /*     Insert any custom code (web-analytics, resources, etc.) - it will appear in the <head></head> section of every page. */ -}}
 
 {{- /* ============================================================
