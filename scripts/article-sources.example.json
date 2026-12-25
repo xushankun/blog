@@ -1,0 +1,14 @@
+{
+  "articleSlug": "ai-daily-YYYY-MM-DD",
+  "entries": [
+    {
+      "title": "候选条目标题",
+      "source": "媒体或项目方名称",
+      "url": "https://example.com/original-article",
+      "publishedAt": "YYYY-MM-DDTHH:MM:SS+08:00",
+      "checkedAt": "YYYY-MM-DDTHH:MM:SS+08:00",
+      "claims": ["摘要中使用的可核验事实或数字"],
+      "notes": "访问结果、限制或不确定性"
+    }
+  ]
+}
