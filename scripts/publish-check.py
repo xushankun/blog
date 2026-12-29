@@ -319,6 +319,66 @@ def state_check(path, kind, repo):
     return 0
 
 
+URL_FIND_RX = re.compile(r"https?://[^\s<>()\[\]\"'，。；、]+")
+
+
+def _norm_url_for_cache(value):
+    try:
+        p = urlparse(value.strip())
+        host = (p.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        path = p.path.rstrip("/")
+        query = "&".join(
+            part for part in p.query.split("&")
+            if part and not part.lower().startswith(("utm_", "spm=", "from=", "share=", "ref=", "source="))
+        )
+        return f"{host}{path}" + (f"?{query}" if query else "")
+    except ValueError:
+        return value.strip()
+
+
+def cache_source_errors(evidence, entries):
+    """核对来源证据与当天采集缓存：URL 必须出现在 digest/候选/正文缓存中，notes 提到的缓存文件必须存在。"""
+    if not isinstance(evidence, dict):
+        return []
+    slug = evidence.get("articleSlug") or ""
+    if not isinstance(slug, str) or not re.fullmatch(r"ai-(?:daily|coding)-\d{4}-\d{2}-\d{2}", slug):
+        return []
+    cache = Path(os.environ.get("BLOG_WORKSPACE", Path(__file__).resolve().parents[2])) / "scripts" / "cache" / slug
+    if not (cache / "digest.md").is_file():
+        return []  # 旧格式或缓存已按保留策略清理，跳过核对
+    pool_parts = []
+    for path in sorted(cache.iterdir()):
+        if not path.is_file():
+            continue
+        if path.name == "digest.md" or path.name == "candidates.json" or re.fullmatch(r"c-.*\.txt", path.name):
+            try:
+                pool_parts.append(path.read_text(encoding="utf-8", errors="ignore"))
+            except OSError:
+                pass
+    pool = "\n".join(pool_parts)
+    cached_urls = {_norm_url_for_cache(u) for u in URL_FIND_RX.findall(pool)}
+    files = {path.name for path in cache.iterdir() if path.is_file()}
+    errors = []
+    for i, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("url", "")
+        if isinstance(url, str) and url:
+            normalized = _norm_url_for_cache(url)
+            probe = url.strip().rstrip("/")
+            mentioned = normalized in cached_urls or probe in pool or probe.replace("http://", "https://") in pool
+            if not mentioned:
+                errors.append(f"第 {i} 条来源 URL 未出现在当天缓存 {cache.name} 中：{url}")
+        notes = entry.get("notes", "")
+        if isinstance(notes, str):
+            for ref in re.findall(r"(c-[A-Za-z0-9_-]+\.txt)", notes):
+                if ref not in files:
+                    errors.append(f"第 {i} 条 notes 引用的缓存文件不存在：{ref}")
+    return errors
+
+
 def source_errors(evidence):
     errors = []
     if not isinstance(evidence, dict):
@@ -359,6 +419,7 @@ def source_errors(evidence):
                 errors.append(f"第 {i} 条来源发布日期晚于核验时间")
         except (ValueError, TypeError):
             pass
+    errors.extend(cache_source_errors(evidence, entries))
     return errors
 
 
