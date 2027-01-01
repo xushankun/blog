@@ -436,7 +436,7 @@ class Publisher:
                     # 仅限修复已发布版本的渲染缺陷：旧版本就无法通过线上版式验收。
                     changes = self.check.git_output(REPO, "status", "--porcelain")
                     allowed = {str(self.article.relative_to(REPO)), str(self.article)}
-                    unrelated = [line for line in changes.splitlines() if line[3:].strip().strip('"') not in allowed]
+                    unrelated = [line for line in changes.splitlines() if line.strip() not in {f"M {x}" for x in allowed} and line[3:].strip().strip('"') not in allowed]
                     if unrelated:
                         return self.fail("push_failed", "仓库存在其他未提交变更，停止，避免误提交")
                     subprocess.run(["git", "-C", str(REPO), "add", "--", str(self.article.relative_to(REPO))], check=True, capture_output=True)
@@ -458,7 +458,7 @@ class Publisher:
                 # 工作树若有其他修改，绝不顺手提交；本命令只处理自己的文件。
                 changes = self.check.git_output(REPO, "status", "--porcelain")
                 allowed = {str(self.article.relative_to(REPO)), str(self.article)}
-                unrelated = [line for line in changes.splitlines() if line[3:].strip().strip('"') not in allowed]
+                unrelated = [line for line in changes.splitlines() if line.strip() not in {f"M {x}" for x in allowed} and line[3:].strip().strip('"') not in allowed]
                 if unrelated:
                     return self.fail("push_failed", "仓库存在其他未提交变更，停止，避免误提交")
                 subprocess.run(["git", "-C", str(REPO), "add", "--", str(self.article.relative_to(REPO))], check=True, capture_output=True)
