@@ -48,6 +48,9 @@ blocks = list(re.finditer(r"^### (\d+)\. .+$", text, re.M))
 for i, match in enumerate(blocks, 1):
     end = blocks[i].start() if i < len(blocks) else len(text)
     block = text[match.start():end]
+    # 摘要行必须独占一段：紧跟其后若无空行，Goldmark 会把下一行并入同一段落
+    if not re.search(r"</span>\n(?:\s*\n|\Z)", block):
+        errors.append(f"第 {i} 条摘要行后必须空一行")
     pattern = r"^### \d+\. .+\n(?:<span class=\"ai-source\">)?来源：.+ \| 日期：.+(?:</span>)?\n(?:<span class=\"ai-link\">)?链接：.+(?:</span>)?\n(?:<span class=\"ai-summary\">)?摘要：.+(?:</span>)?$"
     if not re.search(pattern, block, re.M) or "影响分析：" in block:
         errors.append(f"第 {i} 条必须依次为来源与日期、独立链接、独立摘要，且不得包含影响分析")
@@ -81,6 +84,8 @@ for i, line in enumerate(link_lines, 1):
         errors.append(f"第 {i} 个链接行包含多个 URL，但没有使用分号分隔并标明来源")
 if not re.search(r"^---\s*\n\s*\*\*往期回顾\*\*\s*\n", text, re.M):
     errors.append("结尾必须依次为 ---、**往期回顾**和两篇往期链接")
+if not re.search(r"</span>\n+\s*\n+---\s*\n+\s*\*\*往期回顾\*\*", text):
+    errors.append("最后一条摘要与 --- 之间必须空一行，否则 Hugo 会把摘要渲染进目录锚点")
 prev_links = re.findall(r"^- \[\d{1,2}月\d{1,2}日 AI日报\]\(https://shankun\.top/\d{4}/\d{2}/\d{2}/ai-daily-\d{4}-\d{2}-\d{2}/\)$", text, re.M)
 if len(prev_links) != 2:
     errors.append(f"往期回顾必须有 2 个标准链接，当前为 {len(prev_links)}")

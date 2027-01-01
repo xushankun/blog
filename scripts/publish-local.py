@@ -360,6 +360,24 @@ class Publisher:
             f"- 文章 SHA256：{self.state['articleSha256']}\n- 来源 SHA256：{self.state['sourcesSha256']}\n"
             f"- 最后验收结果：{json.dumps(live, ensure_ascii=False)}\n", encoding="utf-8")
 
+    def repair_allowed(self, old_sha, old_text, live, local_text):
+        """允许一次渲染修复：已发布版与本地版仅差空行，且线上版式验收确实失败。"""
+        if live[0] != 200:
+            return False
+        strip_blanks = lambda t: "\n".join(line for line in t.rstrip("\n").split("\n") if line.strip())
+        if strip_blanks(old_text) != strip_blanks(local_text):
+            return False
+        try:
+            rc, live_result = run_json([sys.executable, str(REPO / "scripts/publish-check.py"), "live-check",
+                                        str(self.article), "--kind", self.kind], 55)
+        except (OSError, ValueError):
+            return False
+        if rc == 0 and live_result.get("status") == "verified":
+            return False
+        self.state["repairFromSha"] = old_sha
+        self.state["repairReason"] = "已发布版本线上版式验收失败，本次仅补齐空行"
+        return True
+
     def execute(self):
         if not self.article.is_file():
             return self.fail("validation_failed", "缺少当天文章；执行器不生成或编造内容")
@@ -413,8 +431,29 @@ class Publisher:
             if old_commit:
                 old_sha, old_text, live = old_commit
                 if old_text != local_text.rstrip("\n") or live[0] != 200:
-                    return self.fail("verification_failed", "当天线上文章或历史提交已存在且不同；停止覆盖，不生成、不推送")
-                sha = old_sha
+                    if not self.repair_allowed(old_sha, old_text, live, local_text):
+                        return self.fail("verification_failed", "当天线上文章或历史提交已存在且不同；停止覆盖，不生成、不推送")
+                    # 仅限修复已发布版本的渲染缺陷：旧版本就无法通过线上版式验收。
+                    changes = self.check.git_output(REPO, "status", "--porcelain")
+                    allowed = {str(self.article.relative_to(REPO))}
+                    unrelated = [line for line in changes.splitlines() if line[3:] not in allowed]
+                    if unrelated:
+                        return self.fail("push_failed", "仓库存在其他未提交变更，停止，避免误提交")
+                    subprocess.run(["git", "-C", str(REPO), "add", "--", str(self.article.relative_to(REPO))], check=True, capture_output=True)
+                    staged = self.check.git_output(REPO, "diff", "--cached", "--name-only")
+                    if staged != str(self.article.relative_to(REPO)):
+                        return self.fail("push_failed", "暂存区包含其他文件，停止")
+                    title = f"fix: repair {self.slug} layout spacing (blank lines around summary/HR)"
+                    subprocess.run(["git", "-C", str(REPO), "-c", "user.name=root", "-c", "user.email=root@localhost.localdomain", "commit", "-m", title], check=True, capture_output=True, text=True)
+                    sha = self.check.git_output(REPO, "rev-parse", "HEAD")
+                    if self.check.git_output(REPO, "show", f"{sha}:content/posts/{self.slug}.md") != local_text.rstrip("\n"):
+                        return self.fail("push_failed", "当前 HEAD 不包含本次文章，停止推送")
+                    self.record("pushed", sha=sha)
+                    push = subprocess.run(["git", "-C", str(REPO), "push", "origin", "master"], capture_output=True, text=True, timeout=45)
+                    if push.returncode:
+                        return self.fail("push_failed", (push.stdout + push.stderr)[-2000:])
+                else:
+                    sha = old_sha
             else:
                 # 工作树若有其他修改，绝不顺手提交；本命令只处理自己的文件。
                 changes = self.check.git_output(REPO, "status", "--porcelain")
