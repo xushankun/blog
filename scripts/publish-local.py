@@ -435,7 +435,7 @@ class Publisher:
                         return self.fail("verification_failed", "当天线上文章或历史提交已存在且不同；停止覆盖，不生成、不推送")
                     # 仅限修复已发布版本的渲染缺陷：旧版本就无法通过线上版式验收。
                     changes = self.check.git_output(REPO, "status", "--porcelain")
-                    allowed = {str(self.article.relative_to(REPO))}
+                    allowed = {str(self.article.relative_to(REPO)), str(self.article)}
                     unrelated = [line for line in changes.splitlines() if line[3:].strip().strip('"') not in allowed]
                     if unrelated:
                         return self.fail("push_failed", "仓库存在其他未提交变更，停止，避免误提交")
@@ -457,7 +457,7 @@ class Publisher:
             else:
                 # 工作树若有其他修改，绝不顺手提交；本命令只处理自己的文件。
                 changes = self.check.git_output(REPO, "status", "--porcelain")
-                allowed = {str(self.article.relative_to(REPO))}
+                allowed = {str(self.article.relative_to(REPO)), str(self.article)}
                 unrelated = [line for line in changes.splitlines() if line[3:].strip().strip('"') not in allowed]
                 if unrelated:
                     return self.fail("push_failed", "仓库存在其他未提交变更，停止，避免误提交")
